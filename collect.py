@@ -50,6 +50,7 @@ WINDOW = 250
 MIN_POINTS = 120            # 비교할 기록이 이보다 적으면 그 지표는 빼요
 MIN_WEIGHT = .6             # 구한 지표의 비중 합이 이보다 작으면 점수를 내지 않아요
 SMOOTH = 1                  # 며칠 평균하지 않고 그날 값만 써요 (3으로 바꾸면 최근 3거래일 평균)
+LEAN = .9                   # 점수를 중립(50)에서 공포·탐욕 쪽으로 살짝 밀어요. 1이면 안 밀고, 작을수록 많이 밀어요 (.9는 최대 2점)
 DAYS = 30                   # 그래프에 쓰는 거래일 수
 
 CNN_KEYS = [("market_momentum_sp500", "momentum"), ("stock_price_strength", "highs"),
@@ -200,6 +201,11 @@ def r0(v):
     return None if v is None else int(math.floor(float(v) + .5))
 
 
+def lean(v):
+    d = v - 50
+    return 50 + math.copysign(50 * (abs(d) / 50) ** LEAN, d)
+
+
 def compute_kr(kospi, kosdaq=None, fx=None, credit=None):
     """재료가 일부 빠져도 남은 지표로 계산해요. 코스피는 꼭 있어야 해요."""
     dates, c = [d for d, _ in kospi], [v for _, v in kospi]
@@ -225,7 +231,7 @@ def compute_kr(kospi, kosdaq=None, fx=None, credit=None):
             rows.append((dates[i], sum(parts[k] * KR_WEIGHTS[k] for k in parts) / w, parts))
     if not rows or rows[-1][0] != dates[-1]:
         raise RuntimeError("한국 지수를 계산할 기록이 부족해요")
-    sm = [(rows[i][0], sum(r[1] for r in rows[max(0, i - SMOOTH + 1):i + 1]) / len(rows[max(0, i - SMOOTH + 1):i + 1]))
+    sm = [(rows[i][0], lean(sum(r[1] for r in rows[max(0, i - SMOOTH + 1):i + 1]) / len(rows[max(0, i - SMOOTH + 1):i + 1])))
           for i in range(len(rows))]
     last = rows[-SMOOTH:]
     ind = []
@@ -248,7 +254,7 @@ def compute_kr(kospi, kosdaq=None, fx=None, credit=None):
     # 앱에서 현재가로 다시 계산할 때 필요한 재료 (최근 1년 실측값과 며칠치 종가)
     tail = lambda k: [None if v is None else round(v, 5) for v in raw[k][-WINDOW:]] if k in raw else None  # noqa: E731
     now20 = lambda ser: round((ser[-1][1] / ser[-21][1] - 1) * 100, 5) if ser and len(ser) > 20 else None  # noqa: E731
-    kit = {"as_of": dates[-1], "weights": KR_WEIGHTS, "invert": sorted(KR_INVERT), "smooth": SMOOTH, "min_points": MIN_POINTS,
+    kit = {"as_of": dates[-1], "weights": KR_WEIGHTS, "invert": sorted(KR_INVERT), "smooth": SMOOTH, "lean": LEAN, "min_points": MIN_POINTS,
            "raw": {k: tail(k) for k in raw}, "kospi": c[-126:], "kosdaq": [v for _, v in kosdaq[-22:]] if kosdaq else None,
            "rsi": rsi_state(c), "rows": [[s, parts] for _, s, parts in rows[-3:]],
            "fx": [now20(fx), fx[-1][1]] if fx else None, "credit": [now20(credit), credit[-1][1]] if credit else None}

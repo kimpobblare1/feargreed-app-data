@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OG = os.path.join(ROOT, "out", "og")
+STYLE = 2           # 사진 모양이나 글을 바꾸면 1 올려요. 예전 모양 사진을 지우고 새로 그려요
 KEEP = 300          # 지난 사진은 이만큼만 남겨요 (예전에 보낸 링크에도 사진이 보이게)
 SPREAD = 6          # 한국 장중에 위아래로 미리 그려 둘 점수 폭
 NAMES = [("kr", "한국"), ("us", "미국"), ("jp", "일본"), ("tw", "대만")]
@@ -56,7 +57,7 @@ def home(scores):
     for y, text, f, color in rows:
         d.text((56, y), text, font=f, fill=color, anchor="ls")
     d.text((56, 500), "증시 공탐이", font=font("title.ttf", 30), fill=INK, anchor="ls")
-    d.text((56, 531), "실시간 증시 공포탐욕지수", font=small, fill=SOFT, anchor="ls")
+    d.text((56, 531), "실시간 코스피 공포탐욕지수", font=small, fill=SOFT, anchor="ls")
     d.text((56, 560), "미국 점수 출처: CNN Fear & Greed Index", font=font("body.ttf", 16), fill=SOFT, anchor="ls")
     return im.quantize(160, dither=Image.Dither.NONE)
 
@@ -72,9 +73,13 @@ def main():
     os.makedirs(OG, exist_ok=True)
     listing = os.path.join(OG, "list.json")
     try:
-        names = [n for n in json.load(open(listing, encoding="utf-8")) if os.path.exists(os.path.join(OG, n))]
-    except (OSError, ValueError):
+        had = json.load(open(listing, encoding="utf-8"))
+        names = [n for n in had["names"] if os.path.exists(os.path.join(OG, n))] if had["style"] == STYLE else []
+    except (OSError, ValueError, KeyError, TypeError):
         names = []
+    for f in os.listdir(OG):
+        if f.endswith(".png") and f not in names:
+            os.remove(os.path.join(OG, f))
     made = 0
     # 지금 점수에서 먼 것부터 넣어서, 지금 점수 사진이 가장 오래 남게 해요
     for gap in sorted(range(-spread, spread + 1), key=lambda g: -abs(g)):
@@ -91,7 +96,7 @@ def main():
     for old in names[:-KEEP]:
         os.remove(os.path.join(OG, old))
     names = names[-KEEP:]
-    json.dump(names, open(listing, "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump({"style": STYLE, "names": names}, open(listing, "w", encoding="utf-8"), ensure_ascii=False)
     print("✅ 공유 사진 새로 %d장, 모두 %d장 (지금 점수 %s)" % (made, len(names), names[-1]))
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-실시간 공포탐욕지수 앱 데이터 수집기
+증시 공탐이 앱 데이터 수집기
 GitHub Actions가 정해진 시간마다 실행해서 4개국 점수를 out/latest.json 하나로 모아요.
 
   미국 : CNN 발표 값 (막히면 일본·대만 저장소에 있는 값)
@@ -9,6 +9,7 @@ GitHub Actions가 정해진 시간마다 실행해서 4개국 점수를 out/late
   일본 : feargreedjapan 저장소의 계산 코드를 임시로 실행한 값 (실패하면 저장소에 있는 값)
   대만 : feargreed-taiwan 저장소의 값
 
+out/kr-live.json 은 앱이 한국 현재가로 점수를 바로 다시 계산할 때 쓰는 재료예요.
 나라마다 지수·환율(quotes)과, 지표별 점수 옆에 그 근거가 된 실제 숫자도 함께 담아요.
 
 한 나라가 실패해도 나머지는 갱신하고, 실패한 나라는 직전 값에 stale(지연) 표시를 붙여 남겨요.
@@ -27,6 +28,7 @@ import requests
 KST = timezone(timedelta(hours=9))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, "out", "latest.json")
+KR_LIVE = os.path.join(ROOT, "out", "kr-live.json")
 JP_LOCAL = os.path.join(ROOT, ".jp", "public", "data", "latest.json")
 
 RAW = "https://raw.githubusercontent.com/kimpobblare1/"
@@ -34,6 +36,7 @@ JP_URL = RAW + "feargreedjapan/main/public/data/latest.json"
 TW_URL = RAW + "feargreed-taiwan/main/data/latest.json"
 TW_CACHE = RAW + "feargreed-taiwan/main/data/tw_cache.json"
 GEMI = RAW + "gemidata-data/data/"
+KR_API = "https://feargree-api.vercel.app/api"
 CNN_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -159,6 +162,18 @@ def rsi(c, n=14):
     return out
 
 
+def rsi_state(c, n=14):
+    """와일더 평균 [오른 힘, 내린 힘]의 마지막 두 날 값 (앱이 오늘 값을 이어 계산할 때 써요)"""
+    up = [max(b - a, 0) for a, b in zip(c, c[1:])]
+    dn = [max(a - b, 0) for a, b in zip(c, c[1:])]
+    g, l = sum(up[:n]) / n, sum(dn[:n]) / n
+    out = [[g, l]]
+    for i in range(n, len(up)):
+        g, l = (g * (n - 1) + up[i]) / n, (l * (n - 1) + dn[i]) / n
+        out.append([g, l])
+    return out[-2:]
+
+
 def align(base, series, max_gap=10):
     """base의 각 날짜에 대해 그날 또는 직전 값을 붙임 (너무 오래된 값은 쓰지 않음)"""
     ds = [d for d, _ in series]
@@ -230,8 +245,15 @@ def compute_kr(kospi, kosdaq=None, fx=None, credit=None):
     }
     ind = [[k, v, facts[k]] for k, v in ind]
     log("   한국 실측값:", {k: round(v[-1], 2) for k, v in raw.items() if v[-1] is not None})
+    # 앱에서 현재가로 다시 계산할 때 필요한 재료 (최근 1년 실측값과 며칠치 종가)
+    tail = lambda k: [None if v is None else round(v, 5) for v in raw[k][-WINDOW:]] if k in raw else None  # noqa: E731
+    now20 = lambda ser: round((ser[-1][1] / ser[-21][1] - 1) * 100, 5) if ser and len(ser) > 20 else None  # noqa: E731
+    kit = {"as_of": dates[-1], "weights": KR_WEIGHTS, "invert": sorted(KR_INVERT), "smooth": SMOOTH, "min_points": MIN_POINTS,
+           "raw": {k: tail(k) for k in raw}, "kospi": c[-126:], "kosdaq": [v for _, v in kosdaq[-22:]] if kosdaq else None,
+           "rsi": rsi_state(c), "rows": [[s, parts] for _, s, parts in rows[-3:]],
+           "fx": [now20(fx), fx[-1][1]] if fx else None, "credit": [now20(credit), credit[-1][1]] if credit else None}
     return {"score": at(1), "prev": at(2), "week": at(6), "month": at(22), "as_of": dates[-1],
-            "ind": ind, "hist": [[d, r0(s)] for d, s in sm[-DAYS:]]}
+            "ind": ind, "hist": [[d, r0(s)] for d, s in sm[-DAYS:]], "kit": kit}
 
 
 # ── 나라별 수집 ───────────────────────────────────────────
@@ -273,7 +295,15 @@ def get_kr():
             d = "%s-%s-%s" % (mc["date"][:4], mc["date"][4:6], mc["date"][6:])
             if d > credit[-1][0]:
                 credit.append((d, float(mc["creditLoanBalance"])))
+    api = soft("한국 API 현재가", get_json, KR_API)
+    if api:
+        i = api.get("indices") or {}
+        t = datetime.fromisoformat(api["timestamp"].replace("Z", "+00:00"))
+        log("   한국 API: 코스피 %s, 코스닥 %s, %d초 전 값, 지연 표시 %s" % (
+            (i.get("kospi") or {}).get("value"), (i.get("kosdaq") or {}).get("value"),
+            (datetime.now(timezone.utc) - t).total_seconds(), (api.get("kr") or {}).get("stale")))
     out = compute_kr(kospi, kosdaq, fx, credit)
+    with_dir(KR_LIVE, out.pop("kit"))
     out["quotes"] = quotes(("kospi", kospi), ("kosdaq", kosdaq), ("usdkrw", fx))
     return out
 
@@ -393,6 +423,12 @@ def us_score(jp, tw):
     return pick(best["us"], ind, [[d, hist[d]] for d in sorted(hist) if d <= end])
 
 
+def with_dir(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+
 def load(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -427,10 +463,7 @@ def main():
     if not ok:
         log("❌ 4개국 모두 실패해서 파일을 바꾸지 않아요")
         return 1
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
-        json.dump({"v": 1, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "markets": markets},
-                  f, ensure_ascii=False, separators=(",", ":"))
+    with_dir(OUT, {"v": 1, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "markets": markets})
     log("✅ 저장 완료 (%d/4)" % ok)
     return 0
 

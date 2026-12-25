@@ -40,6 +40,7 @@ jobs:
           mkdir -p out
           if git fetch -q origin data --depth=1; then
             git show FETCH_HEAD:latest.json > out/latest.json || rm -f out/latest.json
+            git show FETCH_HEAD:kr-live.json > out/kr-live.json || rm -f out/kr-live.json
           fi
 
       - name: 일본 점수 새로 계산
@@ -55,6 +56,6 @@ jobs:
           git init -q -b data
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add latest.json
+          git add *.json
           git commit -q -m "data $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

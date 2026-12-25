@@ -24,13 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4      # 일본 점수를 새로 계산하려고 코드만 빌려와요 (원래 저장소는 바뀌지 않아요)
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5      # 일본 점수를 새로 계산하려고 코드만 빌려와요 (원래 저장소는 바뀌지 않아요)
         continue-on-error: true
         with:
           repository: kimpobblare1/feargreedjapan
           path: .jp
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -q requests

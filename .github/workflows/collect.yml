@@ -1,0 +1,60 @@
+# 4개국 공포탐욕지수를 모아 data 브랜치의 latest.json 으로 올려요.
+# 시간은 UTC 기준이에요 (한국 시간 = UTC + 9시간). GitHub 사정으로 몇 분 늦게 돌 수 있어요.
+name: collect
+
+on:
+  schedule:
+    - cron: '4,19,34,49 0-7 * * 1-5'   # 한국 09:04~16:49  한국·일본·대만 장중 15분마다
+    - cron: '4,34 8-12 * * 1-5'        # 한국 17:04~21:34  마감 뒤 늦게 나오는 값
+    - cron: '4,34 13-22 * * 1-5'       # 한국 22:04~07:34  미국 장중 30분마다
+  workflow_dispatch:                   # Actions 탭의 Run workflow 버튼
+  push:
+    branches: [main]
+    paths: ['collect.py', '.github/workflows/collect.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4      # 일본 점수를 새로 계산하려고 코드만 빌려와요 (원래 저장소는 바뀌지 않아요)
+        continue-on-error: true
+        with:
+          repository: kimpobblare1/feargreedjapan
+          path: .jp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q requests
+
+      - name: 직전 데이터 가져오기
+        run: |
+          mkdir -p out
+          if git fetch -q origin data --depth=1; then
+            git show FETCH_HEAD:latest.json > out/latest.json || rm -f out/latest.json
+          fi
+
+      - name: 일본 점수 새로 계산
+        continue-on-error: true
+        run: python .jp/scripts/update_data.py
+
+      - name: 4개국 점수 모으기
+        run: python collect.py
+
+      - name: data 브랜치에 올리기
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add latest.json
+          git commit -q -m "data $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

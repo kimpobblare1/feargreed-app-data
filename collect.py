@@ -49,7 +49,7 @@ KR_INVERT = {"vol", "fx"}   # 값이 클수록 공포인 지표 (변동성 확�
 WINDOW = 250
 MIN_POINTS = 120            # 비교할 기록이 이보다 적으면 그 지표는 빼요
 MIN_WEIGHT = .6             # 구한 지표의 비중 합이 이보다 작으면 점수를 내지 않아요
-SMOOTH = 3                  # 하루짜리 출렁임을 줄이려고 최근 3거래일을 평균해요
+SMOOTH = 1                  # 며칠 평균하지 않고 그날 값만 써요 (3으로 바꾸면 최근 3거래일 평균)
 DAYS = 30                   # 그래프에 쓰는 거래일 수
 
 CNN_KEYS = [("market_momentum_sp500", "momentum"), ("stock_price_strength", "highs"),

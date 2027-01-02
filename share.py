@@ -16,13 +16,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OG = os.path.join(ROOT, "out", "og")
-STYLE = 2           # 사진 모양이나 글을 바꾸면 1 올려요. 예전 모양 사진을 지우고 새로 그려요
+STYLE = 3           # 사진 모양이나 글을 바꾸면 1 올려요. 예전 모양 사진을 지우고 새로 그려요
 KEEP = 300          # 지난 사진은 이만큼만 남겨요 (예전에 보낸 링크에도 사진이 보이게)
 SPREAD = 6          # 한국 장중에 위아래로 미리 그려 둘 점수 폭
 NAMES = [("kr", "한국"), ("us", "미국"), ("jp", "일본"), ("tw", "대만")]
 ZONES = [(24, "극단적 공포", "#17307f"), (44, "공포", "#2f62e3"), (54, "중립", "#c3cde2"), (74, "탐욕", "#ff9b54"), (100, "극단적 탐욕", "#dc2f2f")]
 INK, SOFT, HOT, COLD = "#101f5c", "#5a6690", "#dc2f2f", "#2f62e3"
-FOOT, UNIT, BASE, LEFT = 225, 2.6, 498, 408
+FOOT, UNIT, BASE, LEFT = 236, 2.5, 498, 408
 
 font = lambda name, size: ImageFont.truetype(os.path.join(ROOT, "share", name), size)  # noqa: E731
 zone = lambda s: next(z for z in ZONES if s <= z[0])  # noqa: E731
@@ -39,10 +39,12 @@ def home(scores):
         low = top
     d.rectangle((LEFT, BASE, 1200, 600), fill="#fff")
     big, mid, small = font("title.ttf", 38), font("body.ttf", 24), font("body.ttf", 20)
-    for i, (s, (_, name)) in enumerate(zip(scores, NAMES)):
+    for i, (s, (key, name)) in enumerate(zip(scores, NAMES)):
         x = LEFT + 44 + i * 184
         p = Image.open(os.path.join(ROOT, "share", "pillar-%d.png" % s)).convert("RGBA")
         im.paste(p, (x, BASE - p.height), p)
+        f = Image.open(os.path.join(ROOT, "share", "flag-%s.png" % key)).convert("RGBA")      # 이마의 국기 스티커
+        im.paste(f, (x + 75 - f.width // 2, BASE - p.height + 5), f)
         d.text((x + 75, 541), name, font=big, fill=INK, anchor="ms")
         d.text((x + 75, 578), zone(s)[1], font=mid, fill=SOFT, anchor="ms")
     # 왼쪽 글: 앱 첫 화면 제목과 같은 기준
